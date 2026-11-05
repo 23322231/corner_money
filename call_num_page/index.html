@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#f6f1e7">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="叫號">
+<title>叫號系統</title>
+<style>
+  :root {
+    --bg: #f6f1e7;
+    --surface: #fffdf8;
+    --ink: #1f2a2e;
+    --muted: #7a7f80;
+    --line: #e4dccb;
+    --key: #ffffff;
+    --key-press: #efe7d6;
+    --accent: #d9433b;
+    --accent-press: #b8352e;
+    --accent-ink: #ffffff;
+    --soft: #f0e9da;
+    --radius: 18px;
+    --gap: clamp(8px, 2vw, 14px);
+    --font: -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: var(--font);
+    background: var(--bg);
+    color: var(--ink);
+    -webkit-user-select: none; user-select: none;
+    touch-action: manipulation;
+    overscroll-behavior: none;
+  }
+  .app {
+    min-height: 100dvh;
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: max(12px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right))
+             max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+    display: grid;
+    grid-template-rows: auto auto 1fr auto;
+    grid-template-areas: "head" "display" "keypad" "actions";
+    gap: var(--gap);
+  }
+
+  /* ---------- header ---------- */
+  header { grid-area: head; display: flex; align-items: center; justify-content: space-between; }
+  .brand { display: flex; flex-direction: column; line-height: 1.15; }
+  .brand b { font-size: clamp(18px, 4.6vw, 22px); letter-spacing: .04em; }
+  .brand small { color: var(--muted); font-size: 12px; letter-spacing: .08em; }
+  .icon-btn {
+    border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+    width: 44px; height: 44px; border-radius: 12px; font-size: 20px;
+    display: grid; place-items: center; cursor: pointer;
+  }
+  .icon-btn:active { background: var(--key-press); }
+
+  /* ---------- display ---------- */
+  .display {
+    grid-area: display;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 12px 16px 14px;
+  }
+  .display label { display: block; font-size: 14px; color: var(--muted); margin-bottom: 4px; letter-spacing: .06em; }
+  .display input {
+    width: 100%;
+    border: none; outline: none; background: transparent;
+    font-family: var(--font);
+    font-size: clamp(56px, 18vw, 96px);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: .06em;
+    color: var(--ink);
+    text-align: center;
+    padding: 0; line-height: 1.1;
+    caret-color: transparent;
+  }
+  .display input::placeholder { color: #cfc6b3; font-weight: 600; font-size: .5em; letter-spacing: .1em; }
+  .display.shake { animation: shake .35s; }
+  @keyframes shake { 20%,60% { transform: translateX(-6px);} 40%,80% { transform: translateX(6px);} }
+
+  .last {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    margin-top: 8px; padding-top: 10px; border-top: 1px dashed var(--line);
+    font-size: 14px; color: var(--muted);
+  }
+  .last strong { color: var(--ink); font-size: 18px; font-variant-numeric: tabular-nums; }
+  .chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chip {
+    flex: none; border: 1px solid var(--line); background: var(--soft); color: var(--ink);
+    border-radius: 999px; padding: 6px 12px; font-size: 15px; font-weight: 600;
+    font-variant-numeric: tabular-nums; cursor: pointer; font-family: var(--font);
+  }
+  .chip:active { background: var(--key-press); }
+
+  /* ---------- keypad ---------- */
+  .keypad {
+    grid-area: keypad;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    grid-auto-rows: minmax(56px, 1fr);
+    gap: var(--gap);
+    min-height: 0;
+  }
+  .key {
+    border: 1px solid var(--line);
+    background: var(--key);
+    color: var(--ink);
+    border-radius: var(--radius);
+    font-family: var(--font);
+    font-size: clamp(26px, 7.5vw, 40px);
+    font-weight: 600;
+    cursor: pointer;
+    box-shadow: 0 2px 0 var(--line);
+    transition: transform .05s, background .1s;
+  }
+  .key:active, .key.pressed { background: var(--key-press); transform: translateY(2px); box-shadow: none; }
+  .key.fn { font-size: clamp(16px, 4.4vw, 22px); color: var(--muted); background: var(--soft); }
+
+  /* ---------- actions ---------- */
+  .actions { grid-area: actions; display: grid; grid-template-columns: 1fr 2.2fr; gap: var(--gap); }
+  .btn {
+    border: none; border-radius: var(--radius); cursor: pointer; font-family: var(--font);
+    min-height: 72px; font-weight: 700;
+  }
+  .btn-call {
+    background: var(--accent); color: var(--accent-ink);
+    font-size: clamp(24px, 6.5vw, 34px); letter-spacing: .12em;
+    box-shadow: 0 4px 0 var(--accent-press);
+  }
+  .btn-call:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--accent-press); background: var(--accent-press); }
+  .btn-call:disabled { background: #e3b3ae; box-shadow: none; cursor: default; }
+  .btn-call.speaking { animation: pulse 1s ease-in-out infinite; }
+  @keyframes pulse { 50% { filter: brightness(1.12); } }
+  .btn-repeat {
+    background: var(--surface); color: var(--ink); border: 1px solid var(--line);
+    font-size: clamp(15px, 4vw, 18px); line-height: 1.3;
+  }
+  .btn-repeat:active { background: var(--key-press); }
+  .btn-repeat:disabled { color: #c4bcae; }
+
+  /* ---------- tablet / landscape: two columns ---------- */
+  @media (min-width: 720px) and (orientation: landscape), (min-width: 900px) {
+    .app {
+      grid-template-columns: 1fr 1fr;
+      grid-template-rows: auto 1fr auto;
+      grid-template-areas:
+        "head    head"
+        "display keypad"
+        "actions keypad";
+      column-gap: clamp(16px, 3vw, 32px);
+    }
+    .display { display: flex; flex-direction: column; justify-content: center; }
+    .display input { font-size: clamp(80px, 12vw, 150px); }
+    .actions { grid-template-columns: 1fr; grid-template-rows: 2fr 1fr; height: clamp(200px, 32vh, 300px); }
+    .btn-call { order: -1; }
+    .btn { min-height: 0; }
+    .btn-call { font-size: clamp(30px, 4vw, 44px); }
+  }
+  /* short landscape phones */
+  @media (orientation: landscape) and (max-height: 500px) {
+    .app { grid-template-columns: 1fr 1fr; grid-template-rows: auto 1fr auto;
+           grid-template-areas: "head keypad" "display keypad" "actions keypad"; }
+    .display input { font-size: 56px; }
+    .keypad { grid-auto-rows: 1fr; }
+    .actions { grid-template-columns: 1fr 2fr; }
+    .btn { min-height: 56px; }
+  }
+
+  /* ---------- settings sheet ---------- */
+  .sheet-backdrop {
+    position: fixed; inset: 0; background: rgba(31,42,46,.35);
+    display: none; align-items: flex-end; justify-content: center; z-index: 10;
+  }
+  .sheet-backdrop.open { display: flex; }
+  .sheet {
+    width: 100%; max-width: 520px; background: var(--surface);
+    border-radius: 22px 22px 0 0; padding: 20px 20px max(20px, env(safe-area-inset-bottom));
+    max-height: 90dvh; overflow-y: auto; -webkit-user-select: text; user-select: text;
+  }
+  @media (min-width: 600px) { .sheet-backdrop { align-items: center; } .sheet { border-radius: 22px; } }
+  .sheet h2 { margin: 0 0 14px; font-size: 20px; display: flex; justify-content: space-between; align-items: center; }
+  .field { margin-bottom: 16px; }
+  .field > span { display: block; font-size: 14px; color: var(--muted); margin-bottom: 6px; }
+  .field input[type=text], .field select {
+    width: 100%; font-size: 17px; padding: 10px 12px; border-radius: 10px;
+    border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-family: var(--font);
+  }
+  .field input[type=range] { width: 100%; accent-color: var(--accent); }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .seg { display: flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .seg button { flex: 1; border: none; background: var(--bg); padding: 10px 0; font-size: 16px; font-family: var(--font); cursor: pointer; color: var(--ink); }
+  .seg button.on { background: var(--ink); color: #fff; }
+  .switch { position: relative; width: 52px; height: 30px; flex: none; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .switch i { position: absolute; inset: 0; background: #d8d0bf; border-radius: 30px; transition: .2s; }
+  .switch i::after { content: ""; position: absolute; width: 24px; height: 24px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .2s; }
+  .switch input:checked + i { background: var(--accent); }
+  .switch input:checked + i::after { transform: translateX(22px); }
+  .hint { font-size: 13px; color: var(--muted); line-height: 1.6; margin: 4px 0 0; }
+  .sheet .btn-test { width: 100%; min-height: 52px; background: var(--ink); color: #fff; font-size: 17px; }
+
+  .toast {
+    position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+    background: var(--ink); color: #fff; padding: 10px 18px; border-radius: 999px; font-size: 15px;
+    opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 20; white-space: nowrap;
+  }
+  .toast.show { opacity: .95; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand">
+      <b id="shopTitle">叫號系統</b>
+      <small id="voiceStatus">語音準備中…</small>
+    </div>
+    <button class="icon-btn" id="openSettings" aria-label="設定">⚙︎</button>
+  </header>
+
+  <section class="display" id="display">
+    <label for="numberInput">請輸入號碼</label>
+    <input id="numberInput" type="text" inputmode="none" readonly placeholder="請輸入號碼" autocomplete="off" aria-label="請輸入號碼">
+    <div class="last">
+      <span>剛叫：<strong id="lastNumber">—</strong></span>
+      <div class="chips" id="history" aria-label="最近叫過的號碼"></div>
+    </div>
+  </section>
+
+  <section class="keypad" id="keypad" aria-label="數字鍵">
+    <button class="key" data-k="1">1</button>
+    <button class="key" data-k="2">2</button>
+    <button class="key" data-k="3">3</button>
+    <button class="key" data-k="4">4</button>
+    <button class="key" data-k="5">5</button>
+    <button class="key" data-k="6">6</button>
+    <button class="key" data-k="7">7</button>
+    <button class="key" data-k="8">8</button>
+    <button class="key" data-k="9">9</button>
+    <button class="key fn" data-k="clear">清除</button>
+    <button class="key" data-k="0">0</button>
+    <button class="key fn" data-k="back" aria-label="刪除一個數字">⌫ 刪除</button>
+  </section>
+
+  <section class="actions">
+    <button class="btn btn-repeat" id="repeatBtn" disabled>重複<br>上一號</button>
+    <button class="btn btn-call" id="callBtn" disabled>叫號</button>
+  </section>
+</div>
+
+<div class="sheet-backdrop" id="settings">
+  <div class="sheet" role="dialog" aria-label="設定">
+    <h2>設定 <button class="icon-btn" id="closeSettings" aria-label="關閉">✕</button></h2>
+
+    <div class="field">
+      <span>頁面標題（店名）</span>
+      <input type="text" id="titleInput" placeholder="叫號系統">
+    </div>
+
+    <div class="field">
+      <span>叫號內容（{n} 會換成號碼）</span>
+      <input type="text" id="templateInput" placeholder="請{n}號取餐">
+    </div>
+
+    <div class="field">
+      <span>每次叫號播放次數</span>
+      <div class="seg" id="repeatSeg">
+        <button data-v="1">1 次</button><button data-v="2">2 次</button><button data-v="3">3 次</button>
+      </div>
+    </div>
+
+    <div class="field row">
+      <span style="margin:0">叫號前播放「叮咚」提示音</span>
+      <label class="switch"><input type="checkbox" id="chimeToggle"><i></i></label>
+    </div>
+
+    <div class="field row">
+      <span style="margin:0">叫號後自動清空號碼</span>
+      <label class="switch"><input type="checkbox" id="autoClearToggle"><i></i></label>
+    </div>
+
+    <div class="field">
+      <span>語音</span>
+      <select id="voiceSelect"></select>
+    </div>
+
+    <div class="field">
+      <span>語速 <b id="rateVal"></b></span>
+      <input type="range" id="rateInput" min="0.6" max="1.4" step="0.05">
+    </div>
+
+    <div class="field">
+      <span>音量 <b id="volVal"></b></span>
+      <input type="range" id="volInput" min="0.2" max="1" step="0.05">
+    </div>
+
+    <button class="btn btn-test" id="testBtn">試播：請 8 號取餐</button>
+    <p class="hint">
+      連接藍牙喇叭後，手機的聲音會自動從喇叭播出。若沒有聲音：<br>
+      ・iPhone 請確認側邊「靜音開關」沒有開啟，並把媒體音量調大。<br>
+      ・建議用 Safari（iPhone）或 Chrome（Android）開啟。<br>
+      ・畫面開著時會盡量保持螢幕不關閉。
+    </p>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const MAX_LEN = 4;
+  const $ = id => document.getElementById(id);
+  const input = $('numberInput'), callBtn = $('callBtn'), repeatBtn = $('repeatBtn');
+  const synth = window.speechSynthesis;
+
+  // ---------- settings (saved on this device) ----------
+  const defaults = { title: '叫號系統', template: '請{n}號取餐', repeat: 2, chime: true, autoClear: true, voiceURI: '', rate: 0.9, volume: 1 };
+  let S = { ...defaults };
+  try { Object.assign(S, JSON.parse(localStorage.getItem('callnum-settings') || '{}')); } catch (e) {}
+  const save = () => { try { localStorage.setItem('callnum-settings', JSON.stringify(S)); } catch (e) {} };
+
+  let history = [];
+  try { history = JSON.parse(localStorage.getItem('callnum-history') || '[]'); } catch (e) {}
+  const saveHistory = () => { try { localStorage.setItem('callnum-history', JSON.stringify(history)); } catch (e) {} };
+
+  // ---------- number entry ----------
+  function setValue(v) {
+    input.value = v;
+    callBtn.disabled = v.length === 0;
+  }
+  function press(k) {
+    const v = input.value;
+    if (k === 'back') setValue(v.slice(0, -1));
+    else if (k === 'clear') setValue('');
+    else if (/^\d$/.test(k)) {
+      if (v.length >= MAX_LEN) { shake(); return; }
+      if (v === '' && k === '0') return;          // 不允許 0 開頭
+      setValue(v + k);
+    }
+  }
+  function shake() {
+    const d = $('display'); d.classList.remove('shake'); void d.offsetWidth; d.classList.add('shake');
+    if (navigator.vibrate) navigator.vibrate(40);
+  }
+
+  $('keypad').addEventListener('click', e => {
+    const b = e.target.closest('[data-k]'); if (!b) return;
+    unlockAudio();
+    press(b.dataset.k);
+  });
+
+  // 實體鍵盤（平板外接鍵盤 / 電腦測試）
+  document.addEventListener('keydown', e => {
+    if ($('settings').classList.contains('open')) return;
+    if (/^\d$/.test(e.key)) press(e.key);
+    else if (e.key === 'Backspace') press('back');
+    else if (e.key === 'Escape') press('clear');
+    else if (e.key === 'Enter') { e.preventDefault(); callBtn.click(); return; }
+    else return;
+    const key = document.querySelector(`[data-k="${/^\d$/.test(e.key) ? e.key : e.key === 'Backspace' ? 'back' : 'clear'}"]`);
+    if (key) { key.classList.add('pressed'); setTimeout(() => key.classList.remove('pressed'), 120); }
+  });
+
+  // ---------- audio ----------
+  let audioCtx = null, unlocked = false;
+  function unlockAudio() {
+    if (unlocked) return;
+    unlocked = true;
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+    } catch (e) {}
+    // iOS 需要在使用者點擊時先「解鎖」語音
+    if (synth) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; synth.speak(u); }
+    requestWakeLock();
+  }
+
+  // 叮咚提示音（約 1.1 秒）
+  function playChime() {
+    return new Promise(resolve => {
+      if (!S.chime || !audioCtx) return resolve();
+      try {
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const t0 = audioCtx.currentTime + 0.05;
+        const tone = (freq, start, dur) => {
+          const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+          o.type = 'sine'; o.frequency.value = freq;
+          g.gain.setValueAtTime(0, start);
+          g.gain.linearRampToValueAtTime(0.5 * S.volume, start + 0.02);
+          g.gain.exponentialRampToValueAtTime(0.001, start + dur);
+          o.connect(g).connect(audioCtx.destination);
+          o.start(start); o.stop(start + dur + 0.05);
+        };
+        tone(880, t0, 0.6);      // 叮
+        tone(698.46, t0 + 0.45, 0.8); // 咚
+        setTimeout(resolve, 1150);
+      } catch (e) { resolve(); }
+    });
+  }
+
+  // ---------- voices ----------
+  let voices = [];
+  function loadVoices() {
+    if (!synth) return;
+    voices = synth.getVoices();
+    const zh = voices.filter(v => /^zh|cmn/i.test(v.lang));
+    const rank = v => (/zh[-_]TW/i.test(v.lang) ? 0 : /zh[-_]HK/i.test(v.lang) ? 2 : 1);
+    zh.sort((a, b) => rank(a) - rank(b));
+    const sel = $('voiceSelect');
+    sel.innerHTML = '';
+    const list = zh.length ? zh : voices;
+    list.forEach(v => {
+      const o = document.createElement('option');
+      o.value = v.voiceURI; o.textContent = `${v.name}（${v.lang}）`;
+      sel.appendChild(o);
+    });
+    if (!S.voiceURI || !list.some(v => v.voiceURI === S.voiceURI)) S.voiceURI = list[0] ? list[0].voiceURI : '';
+    sel.value = S.voiceURI;
+    const v = currentVoice();
+    $('voiceStatus').textContent = v ? `語音：${v.name}` : (synth ? '使用系統預設語音' : '此瀏覽器不支援語音');
+  }
+  const currentVoice = () => voices.find(v => v.voiceURI === S.voiceURI) || null;
+  if (synth) {
+    loadVoices();
+    if (typeof synth.onvoiceschanged !== 'undefined') synth.onvoiceschanged = loadVoices;
+    setTimeout(loadVoices, 800);
+  } else {
+    $('voiceStatus').textContent = '此瀏覽器不支援語音播報';
+  }
+
+  function speakOnce(text) {
+    return new Promise(resolve => {
+      const u = new SpeechSynthesisUtterance(text);
+      const v = currentVoice();
+      if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'zh-TW';
+      u.rate = S.rate; u.volume = S.volume; u.pitch = 1;
+      let done = false;
+      const finish = () => { if (!done) { done = true; resolve(); } };
+      u.onend = finish; u.onerror = finish;
+      // 保險：部分瀏覽器不會觸發 onend
+      setTimeout(finish, 3000 + text.length * 450 / S.rate);
+      synth.speak(u);
+    });
+  }
+
+  let busy = false;
+  async function announce(num) {
+    if (!synth) { toast('此瀏覽器不支援語音，請改用 Safari 或 Chrome'); return; }
+    if (busy) { synth.cancel(); }
+    busy = true;
+    callBtn.classList.add('speaking');
+    const text = (S.template || defaults.template).replace(/\{n\}/g, String(parseInt(num, 10)));
+    synth.cancel();
+    await playChime();
+    for (let i = 0; i < S.repeat; i++) {
+      if (!busy) break;
+      await speakOnce(text);
+      if (i < S.repeat - 1) await new Promise(r => setTimeout(r, 600));
+    }
+    busy = false;
+    callBtn.classList.remove('speaking');
+  }
+
+  // ---------- call ----------
+  function renderHistory() {
+    $('lastNumber').textContent = history[0] || '—';
+    repeatBtn.disabled = !history[0];
+    const h = $('history'); h.innerHTML = '';
+    history.slice(1, 8).forEach(n => {
+      const c = document.createElement('button');
+      c.className = 'chip'; c.textContent = n; c.title = `再叫一次 ${n} 號`;
+      c.onclick = () => { unlockAudio(); doCall(n); };
+      h.appendChild(c);
+    });
+  }
+  function doCall(num) {
+    history = [num, ...history.filter(n => n !== num)].slice(0, 20);
+    saveHistory(); renderHistory();
+    announce(num);
+  }
+
+  callBtn.addEventListener('click', () => {
+    const num = input.value;
+    if (!num) { shake(); return; }
+    unlockAudio();
+    doCall(num);
+    if (S.autoClear) setValue('');
+  });
+  repeatBtn.addEventListener('click', () => {
+    if (!history[0]) return;
+    unlockAudio();
+    announce(history[0]);
+  });
+
+  // ---------- wake lock (保持螢幕常亮) ----------
+  let wakeLock = null;
+  async function requestWakeLock() {
+    try { if ('wakeLock' in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => wakeLock = null); } } catch (e) {}
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && unlocked) requestWakeLock(); });
+
+  // ---------- settings UI ----------
+  function applyTitle() { $('shopTitle').textContent = S.title || defaults.title; document.title = S.title || defaults.title; }
+  function syncSettingsUI() {
+    $('titleInput').value = S.title;
+    $('templateInput').value = S.template;
+    document.querySelectorAll('#repeatSeg button').forEach(b => b.classList.toggle('on', +b.dataset.v === S.repeat));
+    $('chimeToggle').checked = S.chime;
+    $('autoClearToggle').checked = S.autoClear;
+    $('rateInput').value = S.rate; $('rateVal').textContent = S.rate.toFixed(2) + 'x';
+    $('volInput').value = S.volume; $('volVal').textContent = Math.round(S.volume * 100) + '%';
+    $('voiceSelect').value = S.voiceURI;
+  }
+  $('openSettings').onclick = () => { unlockAudio(); syncSettingsUI(); $('settings').classList.add('open'); };
+  $('closeSettings').onclick = () => $('settings').classList.remove('open');
+  $('settings').addEventListener('click', e => { if (e.target.id === 'settings') $('settings').classList.remove('open'); });
+
+  $('titleInput').oninput = e => { S.title = e.target.value.trim(); applyTitle(); save(); };
+  $('templateInput').oninput = e => { const t = e.target.value; S.template = t.includes('{n}') ? t : defaults.template; save(); };
+  $('repeatSeg').onclick = e => { const b = e.target.closest('button'); if (!b) return; S.repeat = +b.dataset.v; save(); syncSettingsUI(); };
+  $('chimeToggle').onchange = e => { S.chime = e.target.checked; save(); };
+  $('autoClearToggle').onchange = e => { S.autoClear = e.target.checked; save(); };
+  $('voiceSelect').onchange = e => { S.voiceURI = e.target.value; save(); loadVoices(); };
+  $('rateInput').oninput = e => { S.rate = +e.target.value; save(); syncSettingsUI(); };
+  $('volInput').oninput = e => { S.volume = +e.target.value; save(); syncSettingsUI(); };
+  $('testBtn').onclick = () => { unlockAudio(); announce('8'); };
+
+  // ---------- misc ----------
+  let toastTimer;
+  function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2500); }
+  applyTitle();
+  setValue('');
+  renderHistory();
+})();
+</script>
+</body>
+</html>
