@@ -265,8 +265,11 @@
     </div>
 
     <div class="field">
-      <span>叫號內容（{n} 會換成號碼）</span>
-      <input type="text" id="templateInput" placeholder="請{n}號取餐">
+      <span>叫號語音來源</span>
+      <div class="seg" id="modeSeg">
+        <button data-v="clip">預錄語音（建議）</button><button data-v="tts">手機系統語音</button>
+      </div>
+      <p class="hint" id="modeHint"></p>
     </div>
 
     <div class="field">
@@ -286,14 +289,19 @@
       <label class="switch"><input type="checkbox" id="autoClearToggle"><i></i></label>
     </div>
 
-    <div class="field">
-      <span>語音</span>
-      <select id="voiceSelect"></select>
-    </div>
-
-    <div class="field">
-      <span>語速 <b id="rateVal"></b></span>
-      <input type="range" id="rateInput" min="0.6" max="1.4" step="0.05">
+    <div id="ttsOnly">
+      <div class="field">
+        <span>叫號內容（{n} 會換成號碼）</span>
+        <input type="text" id="templateInput" placeholder="請{n}號取餐">
+      </div>
+      <div class="field">
+        <span>語音</span>
+        <select id="voiceSelect"></select>
+      </div>
+      <div class="field">
+        <span>語速 <b id="rateVal"></b></span>
+        <input type="range" id="rateInput" min="0.6" max="1.4" step="0.05">
+      </div>
     </div>
 
     <div class="field">
@@ -315,13 +323,13 @@
 
 <script>
 (() => {
-  const MAX_LEN = 4;
+  const MAX_LEN = 3;   // 預錄語音支援 1–999 號
   const $ = id => document.getElementById(id);
   const input = $('numberInput'), callBtn = $('callBtn'), repeatBtn = $('repeatBtn');
   const synth = window.speechSynthesis;
 
   // ---------- settings (saved on this device) ----------
-  const defaults = { title: '叫號系統', template: '請{n}號取餐', repeat: 2, chime: true, autoClear: true, voiceURI: '', rate: 0.9, volume: 1 };
+  const defaults = { title: '叫號系統', template: '請{n}號取餐', repeat: 2, chime: true, autoClear: true, voiceURI: '', rate: 0.9, volume: 1, mode: 'clip' };
   let S = { ...defaults };
   try { Object.assign(S, JSON.parse(localStorage.getItem('callnum-settings') || '{}')); } catch (e) {}
   const save = () => { try { localStorage.setItem('callnum-settings', JSON.stringify(S)); } catch (e) {} };
@@ -334,6 +342,7 @@
   function setValue(v) {
     input.value = v;
     callBtn.disabled = v.length === 0;
+    if (v && S.mode !== 'tts' && unlocked) loadClip(v).catch(() => {});
   }
   function press(k) {
     const v = input.value;
@@ -368,43 +377,6 @@
     if (key) { key.classList.add('pressed'); setTimeout(() => key.classList.remove('pressed'), 120); }
   });
 
-  // ---------- audio ----------
-  let audioCtx = null, unlocked = false;
-  function unlockAudio() {
-    if (unlocked) return;
-    unlocked = true;
-    try {
-      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-      if (audioCtx.state === 'suspended') audioCtx.resume();
-    } catch (e) {}
-    // iOS 需要在使用者點擊時先「解鎖」語音
-    if (synth) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; synth.speak(u); }
-    requestWakeLock();
-  }
-
-  // 叮咚提示音（約 1.1 秒）
-  function playChime() {
-    return new Promise(resolve => {
-      if (!S.chime || !audioCtx) return resolve();
-      try {
-        if (audioCtx.state === 'suspended') audioCtx.resume();
-        const t0 = audioCtx.currentTime + 0.05;
-        const tone = (freq, start, dur) => {
-          const o = audioCtx.createOscillator(), g = audioCtx.createGain();
-          o.type = 'sine'; o.frequency.value = freq;
-          g.gain.setValueAtTime(0, start);
-          g.gain.linearRampToValueAtTime(0.5 * S.volume, start + 0.02);
-          g.gain.exponentialRampToValueAtTime(0.001, start + dur);
-          o.connect(g).connect(audioCtx.destination);
-          o.start(start); o.stop(start + dur + 0.05);
-        };
-        tone(880, t0, 0.6);      // 叮
-        tone(698.46, t0 + 0.45, 0.8); // 咚
-        setTimeout(resolve, 1150);
-      } catch (e) { resolve(); }
-    });
-  }
-
   // ---------- voices ----------
   let voices = [];
   function loadVoices() {
@@ -424,15 +396,98 @@
     if (!S.voiceURI || !list.some(v => v.voiceURI === S.voiceURI)) S.voiceURI = list[0] ? list[0].voiceURI : '';
     sel.value = S.voiceURI;
     const v = currentVoice();
-    $('voiceStatus').textContent = v ? `語音：${v.name}` : (synth ? '使用系統預設語音' : '此瀏覽器不支援語音');
+    updateStatus();
+  }
+  function updateStatus() {
+    const v = currentVoice();
+    $('voiceStatus').textContent = S.mode !== 'tts' ? '預錄語音・可從藍牙喇叭播放'
+      : v ? `系統語音：${v.name}` : (synth ? '使用系統預設語音' : '此瀏覽器不支援語音');
   }
   const currentVoice = () => voices.find(v => v.voiceURI === S.voiceURI) || null;
   if (synth) {
     loadVoices();
     if (typeof synth.onvoiceschanged !== 'undefined') synth.onvoiceschanged = loadVoices;
     setTimeout(loadVoices, 800);
-  } else {
-    $('voiceStatus').textContent = '此瀏覽器不支援語音播報';
+  }
+
+  // ---------- audio ----------
+  // 所有聲音（叮咚 + 預錄叫號）都透過同一個 Web Audio 播放，
+  // 跟一般音樂一樣走「媒體」聲道，連藍牙喇叭時會從喇叭出聲。
+  let audioCtx = null, unlocked = false;
+  function ensureCtx() {
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state !== 'running') audioCtx.resume();
+    } catch (e) {}
+    return audioCtx;
+  }
+  function unlockAudio() {
+    ensureCtx();
+    if (unlocked) return;
+    unlocked = true;
+    // iOS 17+：讓聲音不受側邊靜音開關影響
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+    // iOS 需要在點擊時先播一段無聲音訊才會解鎖
+    try { const b = audioCtx.createBuffer(1, 1, 22050), s = audioCtx.createBufferSource(); s.buffer = b; s.connect(audioCtx.destination); s.start(0); } catch (e) {}
+    if (synth && S.mode === 'tts') { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; synth.speak(u); }
+    requestWakeLock();
+  }
+
+  let activeNodes = [];
+  function stopAll() {
+    activeNodes.forEach(n => { try { n.stop(); } catch (e) {} });
+    activeNodes = [];
+    if (synth) synth.cancel();
+  }
+
+  // 叮咚提示音，從 start 時間開始，回傳結束時間
+  function scheduleChime(start) {
+    const tone = (freq, t, dur) => {
+      const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = 'sine'; o.frequency.value = freq;
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(0.5 * S.volume, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      o.connect(g).connect(audioCtx.destination);
+      o.start(t); o.stop(t + dur + 0.05);
+      activeNodes.push(o);
+    };
+    tone(880, start, 0.6);           // 叮
+    tone(698.46, start + 0.45, 0.8); // 咚
+    return start + 1.3;
+  }
+
+  // 預錄語音：每 100 號打包成一個檔案 audio/0.bin … audio/9.bin
+  // 格式：4 bytes 標頭長度 + JSON {號碼:[位移,長度]} + 依序串接的 mp3
+  const bundleCache = new Map(), clipCache = new Map();
+  function loadBundle(b) {
+    if (!bundleCache.has(b)) {
+      const p = fetch(`audio/${b}.bin`)
+        .then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+        .then(buf => {
+          const hLen = new DataView(buf).getUint32(0, true);
+          const index = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, hLen)));
+          return { index, data: buf, base: 4 + hLen };
+        });
+      p.catch(() => bundleCache.delete(b));
+      bundleCache.set(b, p);
+    }
+    return bundleCache.get(b);
+  }
+  function loadClip(n) {
+    n = parseInt(n, 10);
+    if (!(n >= 1 && n <= 999)) return Promise.reject(new Error('no clip'));
+    if (!clipCache.has(n)) {
+      const p = loadBundle(Math.floor(n / 100))
+        .then(({ index, data, base }) => {
+          const [off, len] = index[n];
+          return data.slice(base + off, base + off + len);   // 複製一份，decode 會吃掉 buffer
+        })
+        .then(buf => new Promise((res, rej) => ensureCtx().decodeAudioData(buf, res, rej)));
+      p.catch(() => clipCache.delete(n));
+      clipCache.set(n, p);
+    }
+    return clipCache.get(n);
   }
 
   function speakOnce(text) {
@@ -444,28 +499,51 @@
       let done = false;
       const finish = () => { if (!done) { done = true; resolve(); } };
       u.onend = finish; u.onerror = finish;
-      // 保險：部分瀏覽器不會觸發 onend
       setTimeout(finish, 3000 + text.length * 450 / S.rate);
       synth.speak(u);
     });
   }
 
-  let busy = false;
-  async function announce(num) {
-    if (!synth) { toast('此瀏覽器不支援語音，請改用 Safari 或 Chrome'); return; }
-    if (busy) { synth.cancel(); }
-    busy = true;
+  let callId = 0, speakingTimer;
+  function setSpeaking(sec) {
     callBtn.classList.add('speaking');
+    clearTimeout(speakingTimer);
+    speakingTimer = setTimeout(() => callBtn.classList.remove('speaking'), sec * 1000);
+  }
+
+  async function announce(num) {
+    const id = ++callId;
+    stopAll();
+    const ctx = ensureCtx();
+    if (S.mode !== 'tts' && ctx) {
+      try {
+        const buf = await loadClip(num);
+        if (id !== callId) return;
+        let t = ctx.currentTime + 0.05;
+        if (S.chime) t = scheduleChime(t);
+        const gain = ctx.createGain(); gain.gain.value = S.volume; gain.connect(ctx.destination);
+        for (let i = 0; i < S.repeat; i++) {
+          const src = ctx.createBufferSource(); src.buffer = buf; src.connect(gain);
+          src.start(t); activeNodes.push(src);
+          t += buf.duration + 0.7;
+        }
+        setSpeaking(t - ctx.currentTime);
+        return;
+      } catch (e) {
+        if (id !== callId) return;
+        toast('預錄語音載入失敗，改用手機系統語音');
+      }
+    }
+    // 系統語音（備用）
+    if (!synth) { toast('此瀏覽器不支援語音，請改用 Safari 或 Chrome'); return; }
+    callBtn.classList.add('speaking');
+    if (S.chime && ctx) { scheduleChime(ctx.currentTime + 0.05); await new Promise(r => setTimeout(r, 1200)); }
     const text = (S.template || defaults.template).replace(/\{n\}/g, String(parseInt(num, 10)));
-    synth.cancel();
-    await playChime();
-    for (let i = 0; i < S.repeat; i++) {
-      if (!busy) break;
+    for (let i = 0; i < S.repeat && id === callId; i++) {
       await speakOnce(text);
       if (i < S.repeat - 1) await new Promise(r => setTimeout(r, 600));
     }
-    busy = false;
-    callBtn.classList.remove('speaking');
+    if (id === callId) callBtn.classList.remove('speaking');
   }
 
   // ---------- call ----------
@@ -509,6 +587,12 @@
   // ---------- settings UI ----------
   function applyTitle() { $('shopTitle').textContent = S.title || defaults.title; document.title = S.title || defaults.title; }
   function syncSettingsUI() {
+    document.querySelectorAll('#modeSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === S.mode));
+    $('ttsOnly').style.display = S.mode === 'tts' ? '' : 'none';
+    $('modeHint').textContent = S.mode === 'tts'
+      ? '使用手機內建語音，可以自訂叫號內容；但部分手機（尤其 Android）不會從藍牙喇叭播出。'
+      : '播放事先錄好的「請 X 號取餐」，跟叮咚聲一樣會從藍牙喇叭播出。支援 1–999 號。';
+    updateStatus();
     $('titleInput').value = S.title;
     $('templateInput').value = S.template;
     document.querySelectorAll('#repeatSeg button').forEach(b => b.classList.toggle('on', +b.dataset.v === S.repeat));
@@ -525,6 +609,7 @@
   $('titleInput').oninput = e => { S.title = e.target.value.trim(); applyTitle(); save(); };
   $('templateInput').oninput = e => { const t = e.target.value; S.template = t.includes('{n}') ? t : defaults.template; save(); };
   $('repeatSeg').onclick = e => { const b = e.target.closest('button'); if (!b) return; S.repeat = +b.dataset.v; save(); syncSettingsUI(); };
+  $('modeSeg').onclick = e => { const b = e.target.closest('button'); if (!b) return; S.mode = b.dataset.v; save(); syncSettingsUI(); if (S.mode === 'tts') loadVoices(); };
   $('chimeToggle').onchange = e => { S.chime = e.target.checked; save(); };
   $('autoClearToggle').onchange = e => { S.autoClear = e.target.checked; save(); };
   $('voiceSelect').onchange = e => { S.voiceURI = e.target.value; save(); loadVoices(); };
@@ -536,6 +621,7 @@
   let toastTimer;
   function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 2500); }
   applyTitle();
+  updateStatus();
   setValue('');
   renderHistory();
 })();
