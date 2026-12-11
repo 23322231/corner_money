@@ -42,8 +42,8 @@
     padding: max(12px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right))
              max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
     display: grid;
-    grid-template-rows: auto auto 1fr auto;
-    grid-template-areas: "head" "display" "keypad" "actions";
+    grid-template-rows: auto auto 1fr auto auto;
+    grid-template-areas: "head" "display" "keypad" "actions" "records";
     gap: var(--gap);
   }
 
@@ -86,19 +86,48 @@
   @keyframes shake { 20%,60% { transform: translateX(-6px);} 40%,80% { transform: translateX(6px);} }
 
   .last {
-    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    display: flex; align-items: baseline; justify-content: center; gap: 6px;
     margin-top: 8px; padding-top: 10px; border-top: 1px dashed var(--line);
-    font-size: 14px; color: var(--muted);
+    font-size: 14px; color: var(--muted); white-space: nowrap; overflow: hidden;
   }
   .last strong { color: var(--ink); font-size: 18px; font-variant-numeric: tabular-nums; }
-  .chips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
-  .chips::-webkit-scrollbar { display: none; }
-  .chip {
-    flex: none; border: 1px solid var(--line); background: var(--soft); color: var(--ink);
-    border-radius: 999px; padding: 6px 12px; font-size: 15px; font-weight: 600;
-    font-variant-numeric: tabular-nums; cursor: pointer; font-family: var(--font);
+
+  /* ---------- 叫號紀錄 ---------- */
+  .records {
+    grid-area: records; min-width: 0;
+    background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+    overflow: hidden;
   }
-  .chip:active { background: var(--key-press); }
+  .records summary {
+    list-style: none; cursor: pointer; display: flex; align-items: center; gap: 10px;
+    padding: 14px 16px; font-size: 16px; font-weight: 600; min-height: 52px;
+  }
+  .records summary::-webkit-details-marker { display: none; }
+  .records summary::after {
+    content: "展開 ▾"; margin-left: auto; flex: none; font-size: 14px; font-weight: 600;
+    color: var(--ink); background: var(--soft); border: 1px solid var(--line);
+    border-radius: 999px; padding: 5px 12px;
+  }
+  .records[open] summary::after { content: "收起 ▴"; }
+  .rec-title { flex: none; white-space: nowrap; }
+  .records summary .sub { color: var(--muted); font-weight: 400; font-size: 14px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .rec-list { list-style: none; margin: 0; padding: 0 8px 8px; border-top: 1px solid var(--line); }
+  .rec-list li {
+    display: grid; grid-template-columns: 5.2em 1fr auto; align-items: center; gap: 10px;
+    padding: 8px 8px; border-bottom: 1px dashed var(--line); font-variant-numeric: tabular-nums;
+  }
+  .rec-list li:last-child { border-bottom: none; }
+  .rec-num { font-size: 22px; font-weight: 700; white-space: nowrap; }
+  .rec-time { font-size: 16px; color: var(--ink); }
+  .rec-time small { color: var(--muted); font-size: 13px; margin-left: 6px; }
+  .rec-again {
+    border: 1px solid var(--line); background: var(--soft); color: var(--ink); border-radius: 10px;
+    padding: 8px 12px; font-size: 15px; font-family: var(--font); cursor: pointer;
+  }
+  .rec-again:active { background: var(--key-press); }
+  .rec-empty { padding: 16px; color: var(--muted); font-size: 15px; text-align: center; list-style: none; }
+  .rec-foot { padding: 4px 16px 14px; font-size: 12px; color: var(--muted); }
 
   /* ---------- keypad ---------- */
   .keypad {
@@ -150,11 +179,12 @@
   @media (min-width: 720px) and (orientation: landscape), (min-width: 900px) {
     .app {
       grid-template-columns: 1fr 1fr;
-      grid-template-rows: auto 1fr auto;
+      grid-template-rows: auto 1fr auto auto;
       grid-template-areas:
         "head    head"
         "display keypad"
-        "actions keypad";
+        "actions keypad"
+        "records records";
       column-gap: clamp(16px, 3vw, 32px);
     }
     .display { display: flex; flex-direction: column; justify-content: center; }
@@ -166,8 +196,8 @@
   }
   /* short landscape phones */
   @media (orientation: landscape) and (max-height: 500px) {
-    .app { grid-template-columns: 1fr 1fr; grid-template-rows: auto 1fr auto;
-           grid-template-areas: "head keypad" "display keypad" "actions keypad"; }
+    .app { grid-template-columns: 1fr 1fr; grid-template-rows: auto 1fr auto auto;
+           grid-template-areas: "head keypad" "display keypad" "actions keypad" "records records"; }
     .display input { font-size: 56px; }
     .keypad { grid-auto-rows: 1fr; }
     .actions { grid-template-columns: 1fr 2fr; }
@@ -230,7 +260,7 @@
     <input id="numberInput" type="text" inputmode="none" readonly placeholder="請輸入號碼" autocomplete="off" aria-label="請輸入號碼">
     <div class="last">
       <span>剛叫：<strong id="lastNumber">—</strong></span>
-      <div class="chips" id="history" aria-label="最近叫過的號碼"></div>
+      <span id="lastTime"></span>
     </div>
   </section>
 
@@ -253,6 +283,12 @@
     <button class="btn btn-repeat" id="repeatBtn" disabled>重複<br>上一號</button>
     <button class="btn btn-call" id="callBtn" disabled>叫號</button>
   </section>
+
+  <details class="records" id="records">
+    <summary><span class="rec-title">叫號紀錄</span><span class="sub" id="recSummary">今天還沒有叫號</span></summary>
+    <ul class="rec-list" id="recList"></ul>
+    <div class="rec-foot">每天早上 11:00 會自動清除前一天的紀錄</div>
+  </details>
 </div>
 
 <div class="sheet-backdrop" id="settings">
@@ -334,9 +370,25 @@
   try { Object.assign(S, JSON.parse(localStorage.getItem('callnum-settings') || '{}')); } catch (e) {}
   const save = () => { try { localStorage.setItem('callnum-settings', JSON.stringify(S)); } catch (e) {} };
 
-  let history = [];
-  try { history = JSON.parse(localStorage.getItem('callnum-history') || '[]'); } catch (e) {}
-  const saveHistory = () => { try { localStorage.setItem('callnum-history', JSON.stringify(history)); } catch (e) {} };
+  // 叫號紀錄：[{ n: '23', t: 時間戳記(ms), again: true/false }]，最新的在最前面
+  const RESET_HOUR = 11;   // 每天 11:00 清除紀錄
+  let records = [];
+  try { records = JSON.parse(localStorage.getItem('callnum-records') || '[]'); } catch (e) {}
+  try { localStorage.removeItem('callnum-history'); } catch (e) {}   // 舊版紀錄
+  const saveRecords = () => { try { localStorage.setItem('callnum-records', JSON.stringify(records)); } catch (e) {} };
+  // 最近一次 11:00（今天 11:00 之後就是今天，之前就是昨天）
+  function lastResetTime(now = new Date()) {
+    const r = new Date(now); r.setHours(RESET_HOUR, 0, 0, 0);
+    if (now < r) r.setDate(r.getDate() - 1);
+    return r.getTime();
+  }
+  // 清掉 11:00 以前的紀錄；手機整晚沒開也會在下次打開時清掉
+  function pruneRecords() {
+    const cut = lastResetTime();
+    const kept = records.filter(r => r.t >= cut);
+    if (kept.length !== records.length) { records = kept; saveRecords(); return true; }
+    return false;
+  }
 
   // ---------- number entry ----------
   function setValue(v) {
@@ -547,20 +599,40 @@
   }
 
   // ---------- call ----------
-  function renderHistory() {
-    $('lastNumber').textContent = history[0] || '—';
-    repeatBtn.disabled = !history[0];
-    const h = $('history'); h.innerHTML = '';
-    history.slice(1, 8).forEach(n => {
-      const c = document.createElement('button');
-      c.className = 'chip'; c.textContent = n; c.title = `再叫一次 ${n} 號`;
-      c.onclick = () => { unlockAudio(); doCall(n); };
-      h.appendChild(c);
+  const pad = x => String(x).padStart(2, '0');
+  const fmtTime = t => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
+  const fmtShort = t => { const d = new Date(t); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+
+  function renderRecords() {
+    const last = records[0];
+    $('lastNumber').textContent = last ? last.n : '—';
+    $('lastTime').textContent = last ? fmtShort(last.t) : '';
+    repeatBtn.disabled = !last;
+    $('recSummary').textContent = last
+      ? `${records.length} 筆・最近 ${last.n} 號 ${fmtShort(last.t)}`
+      : '今天還沒有叫號';
+    const ul = $('recList'); ul.innerHTML = '';
+    if (!records.length) {
+      const li = document.createElement('li'); li.className = 'rec-empty'; li.textContent = '目前沒有紀錄';
+      ul.appendChild(li); return;
+    }
+    const frag = document.createDocumentFragment();
+    records.forEach(r => {
+      const li = document.createElement('li');
+      li.innerHTML = `<span class="rec-num"></span><span class="rec-time"></span><button class="rec-again">再叫</button>`;
+      li.querySelector('.rec-num').textContent = r.n + ' 號';
+      const tm = li.querySelector('.rec-time'); tm.textContent = fmtTime(r.t);
+      if (r.again) { const sm = document.createElement('small'); sm.textContent = '重叫'; tm.appendChild(sm); }
+      li.querySelector('.rec-again').onclick = () => { unlockAudio(); doCall(r.n, true); };
+      frag.appendChild(li);
     });
+    ul.appendChild(frag);
   }
-  function doCall(num) {
-    history = [num, ...history.filter(n => n !== num)].slice(0, 20);
-    saveHistory(); renderHistory();
+  function doCall(num, again = false) {
+    pruneRecords();
+    records.unshift({ n: num, t: Date.now(), again });
+    if (records.length > 2000) records.length = 2000;
+    saveRecords(); renderRecords();
     announce(num);
   }
 
@@ -568,14 +640,29 @@
     const num = input.value;
     if (!num) { shake(); return; }
     unlockAudio();
-    doCall(num);
+    doCall(num, records.some(r => r.n === num));
     if (S.autoClear) setValue('');
   });
   repeatBtn.addEventListener('click', () => {
-    if (!history[0]) return;
+    if (!records[0]) return;
     unlockAudio();
-    announce(history[0]);
+    doCall(records[0].n, true);
   });
+
+  // 展開紀錄時，鍵盤和號碼框維持原本大小，不會被擠扁；展開後捲到紀錄
+  const recBox = $('records'), lockEls = [$('keypad'), $('display')];
+  recBox.querySelector('summary').addEventListener('click', () => {
+    if (!recBox.open) lockEls.forEach(el => el.style.minHeight = el.getBoundingClientRect().height + 'px');
+  });
+  recBox.addEventListener('toggle', () => {
+    if (recBox.open) recBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    else lockEls.forEach(el => el.style.minHeight = '');
+  });
+  window.addEventListener('resize', () => lockEls.forEach(el => el.style.minHeight = ''));
+
+  // 每分鐘檢查一次是否過了 11:00；切回網頁時也檢查
+  setInterval(() => { if (pruneRecords()) renderRecords(); }, 60 * 1000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && pruneRecords()) renderRecords(); });
 
   // ---------- wake lock (保持螢幕常亮) ----------
   let wakeLock = null;
@@ -623,7 +710,8 @@
   applyTitle();
   updateStatus();
   setValue('');
-  renderHistory();
+  pruneRecords();
+  renderRecords();
 })();
 </script>
 </body>
